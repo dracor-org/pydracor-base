@@ -1,0 +1,87 @@
+name: Regenerate
+
+# Regenerates pydracor_base from the OpenAPI specification of a dracor-api
+# release and opens a pull request. Triggered by the release workflow of
+# dracor-api (repository_dispatch) or by hand.
+#
+# Requires the secret PR_TOKEN (GitHub App token or fine-grained PAT with
+# Contents and Pull requests: write on this repository). Pushes and pull
+# requests made with the default GITHUB_TOKEN would not trigger the CI
+# workflow.
+
+on:
+  repository_dispatch:
+    types: [dracor-api-release]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: dracor-api release tag, e.g. 1.5.0
+        required: true
+        type: string
+      prerelease:
+        description: The release is a pre-release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  regenerate:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.client_payload.tag || inputs.tag }}
+      PRERELEASE: ${{ github.event.client_payload.prerelease || inputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.PR_TOKEN }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Generate
+        run: scripts/generate.sh "$TAG"
+
+      - name: Open pull request
+        env:
+          GH_TOKEN: ${{ secrets.PR_TOKEN }}
+        run: |
+          if [ -z "$(git status --porcelain -- openapi.yaml pydracor_base)" ]; then
+            echo "No changes for DraCor API $TAG"
+            exit 0
+          fi
+
+          branch="regenerate/$TAG"
+          title="Regenerate for DraCor API $TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add -A -- openapi.yaml pydracor_base
+          git commit -m "$title"
+          git push --force origin "$branch"
+
+          if [ "$PRERELEASE" = "true" ]; then
+            kind="pre-release"
+            version_hint="a release candidate (e.g. 2.1.0rc1)"
+          else
+            kind="release"
+            version_hint="a final version"
+          fi
+          {
+            echo "Generated from the specification of the dracor-api $kind [$TAG](https://github.com/dracor-org/dracor-api/releases/tag/$TAG)."
+            echo
+            echo "Before merging:"
+            echo
+            echo "- review the changes in \`pydracor_base\`"
+            echo "- set the version in \`pyproject.toml\` to $version_hint"
+            echo "- update the version table in \`README.md\`"
+          } > "$RUNNER_TEMP/pr-body.md"
+
+          if [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[]')" ]; then
+            gh pr edit "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
+          else
+            gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
+          fi

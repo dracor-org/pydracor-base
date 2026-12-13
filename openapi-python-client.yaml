@@ -1,0 +1,9 @@
+# Configuration for openapi-python-client, used by scripts/generate.sh
+project_name_override: pydracor-base
+package_name_override: pydracor_base
+# The generator has no built-in support for XML and CSV responses. Treating
+# them as text/plain makes the endpoints return the response body as str.
+content_type_overrides:
+  application/xml: text/plain
+  application/tei+xml: text/plain
+  text/csv: text/plain
