@@ -4,10 +4,10 @@ name: Regenerate
 # release and opens a pull request. Triggered by the release workflow of
 # dracor-api (repository_dispatch) or by hand.
 #
-# Requires the secret PR_TOKEN (GitHub App token or fine-grained PAT with
-# Contents and Pull requests: write on this repository). Pushes and pull
-# requests made with the default GITHUB_TOKEN would not trigger the CI
-# workflow.
+# Pushes and pull requests made with the GITHUB_TOKEN do not trigger other
+# workflows, so CI has to be started by hand on the pull request (see its
+# description). Opening the pull request requires the repository setting
+# "Allow GitHub Actions to create and approve pull requests".
 
 on:
   repository_dispatch:
@@ -33,13 +33,14 @@ concurrency:
 jobs:
   regenerate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     env:
       TAG: ${{ github.event.client_payload.tag || inputs.tag }}
       PRERELEASE: ${{ github.event.client_payload.prerelease || inputs.prerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          token: ${{ secrets.PR_TOKEN }}
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Generate
@@ -47,7 +48,7 @@ jobs:
 
       - name: Open pull request
         env:
-          GH_TOKEN: ${{ secrets.PR_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$(git status --porcelain -- openapi.yaml pydracor_base)" ]; then
             echo "No changes for DraCor API $TAG"
@@ -73,8 +74,21 @@ jobs:
           {
             echo "Generated from the specification of the dracor-api $kind [$TAG](https://github.com/dracor-org/dracor-api/releases/tag/$TAG)."
             echo
+            echo "> [!IMPORTANT]"
+            echo "> CI does not start by itself on this pull request, because it was opened by a workflow."
+            echo "> Run it by hand: [Actions → CI → Run workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/ci.yml)"
+            echo "> on the branch \`$branch\`, or with"
+            echo ">"
+            echo "> \`\`\`sh"
+            echo "> gh workflow run ci.yml --repo $GITHUB_REPOSITORY --ref $branch"
+            echo "> \`\`\`"
+            echo ">"
+            echo "> The run is shown among the checks of this pull request. CI also runs automatically"
+            echo "> once you push a commit to the branch, e.g. the version bump below."
+            echo
             echo "Before merging:"
             echo
+            echo "- run CI (see above) and check that it passes"
             echo "- review the changes in \`pydracor_base\`"
             echo "- set the version in \`pyproject.toml\` to $version_hint"
             echo "- update the version table in \`README.md\`"
