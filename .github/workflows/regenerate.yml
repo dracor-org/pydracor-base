@@ -5,9 +5,10 @@ name: Regenerate
 # dracor-api (repository_dispatch) or by hand.
 #
 # Pushes and pull requests made with the GITHUB_TOKEN do not trigger other
-# workflows, so CI has to be started by hand on the pull request (see its
-# description). Opening the pull request requires the repository setting
-# "Allow GitHub Actions to create and approve pull requests".
+# workflows, so CI is started explicitly (workflow_dispatch is allowed). Its
+# run is shown among the checks of the pull request. Opening the pull request
+# requires the repository setting "Allow GitHub Actions to create and approve
+# pull requests".
 
 on:
   repository_dispatch:
@@ -34,6 +35,7 @@ jobs:
   regenerate:
     runs-on: ubuntu-latest
     permissions:
+      actions: write
       contents: write
       pull-requests: write
     env:
@@ -74,21 +76,9 @@ jobs:
           {
             echo "Generated from the specification of the dracor-api $kind [$TAG](https://github.com/dracor-org/dracor-api/releases/tag/$TAG)."
             echo
-            echo "> [!IMPORTANT]"
-            echo "> CI does not start by itself on this pull request, because it was opened by a workflow."
-            echo "> Run it by hand: [Actions → CI → Run workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/ci.yml)"
-            echo "> on the branch \`$branch\`, or with"
-            echo ">"
-            echo "> \`\`\`sh"
-            echo "> gh workflow run ci.yml --repo $GITHUB_REPOSITORY --ref $branch"
-            echo "> \`\`\`"
-            echo ">"
-            echo "> The run is shown among the checks of this pull request. CI also runs automatically"
-            echo "> once you push a commit to the branch, e.g. the version bump below."
-            echo
             echo "Before merging:"
             echo
-            echo "- run CI (see above) and check that it passes"
+            echo "- check that CI passes"
             echo "- review the changes in \`pydracor_base\`"
             echo "- set the version in \`pyproject.toml\` to $version_hint"
             echo "- update the version table in \`README.md\`"
@@ -99,3 +89,5 @@ jobs:
           else
             gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
           fi
+
+          gh workflow run ci.yml --ref "$branch"
