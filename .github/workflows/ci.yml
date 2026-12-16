@@ -1,0 +1,39 @@
+name: CI
+
+# Imports every module of the package with each supported Python version. The
+# tests against a DraCor API are in api-tests.yml.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  import:
+    name: Import (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: uv sync
+      - name: Import all modules
+        run: |
+          uv run python -c '
+          import importlib, pkgutil, pydracor_base
+          for module in pkgutil.walk_packages(pydracor_base.__path__, "pydracor_base."):
+              importlib.import_module(module.name)
+          '

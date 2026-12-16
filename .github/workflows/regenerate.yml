@@ -1,0 +1,104 @@
+name: Regenerate
+
+# Regenerates pydracor_base from the OpenAPI specification of a dracor-api
+# release and opens a pull request. Triggered by the release workflow of
+# dracor-api (repository_dispatch) or by hand.
+#
+# Pushes and pull requests made with the GITHUB_TOKEN do not trigger other
+# workflows, so CI and the API tests are started explicitly (workflow_dispatch
+# is allowed). Their runs are shown among the checks of the pull request. Opening the pull request
+# requires the repository setting "Allow GitHub Actions to create and approve
+# pull requests".
+
+on:
+  repository_dispatch:
+    types: [dracor-api-release]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: dracor-api release tag, e.g. 1.5.0
+        required: true
+        type: string
+      prerelease:
+        description: The release is a pre-release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  regenerate:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    env:
+      TAG: ${{ github.event.client_payload.tag || inputs.tag }}
+      # toJSON keeps a false in the payload from falling through to the input
+      PRERELEASE: ${{ github.event_name == 'repository_dispatch' && toJSON(github.event.client_payload.prerelease) || inputs.prerelease }}
+      BRANCH: regenerate/${{ github.event.client_payload.tag || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      # A rerun for the same tag continues the existing branch, keeping the
+      # commits made there for review (version bump, README).
+      - name: Switch to an existing branch
+        run: |
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            git fetch origin "$BRANCH"
+            git switch -c "$BRANCH" FETCH_HEAD
+          fi
+
+      - name: Generate
+        run: scripts/generate.sh "$TAG"
+
+      - name: Open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain -- openapi.yaml pydracor_base)" ]; then
+            echo "No changes for DraCor API $TAG"
+            exit 0
+          fi
+
+          branch=$BRANCH
+          title="Regenerate for DraCor API $TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch "$branch" 2>/dev/null || git switch -c "$branch"
+          git add -A -- openapi.yaml pydracor_base
+          git commit -m "$title"
+          git push origin "$branch"
+
+          if [ "$PRERELEASE" = "true" ]; then
+            kind="pre-release"
+            version_hint="a release candidate (e.g. 2.1.0rc1)"
+          else
+            kind="release"
+            version_hint="a final version"
+          fi
+          {
+            echo "Generated from the specification of the dracor-api $kind [$TAG](https://github.com/dracor-org/dracor-api/releases/tag/$TAG)."
+            echo
+            echo "Before merging:"
+            echo
+            echo "- check that CI passes"
+            echo "- review the changes in \`pydracor_base\`"
+            echo "- set the version in \`pyproject.toml\` to $version_hint"
+            echo "- update the version table in \`README.md\`"
+          } > "$RUNNER_TEMP/pr-body.md"
+
+          # an open pull request keeps its description, which may have been edited
+          if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[]')" ]; then
+            gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
+          fi
+
+          gh workflow run ci.yml --ref "$branch"
+          gh workflow run api-tests.yml --ref "$branch"
