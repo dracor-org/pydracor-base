@@ -74,7 +74,9 @@ def test_network_csv_is_text(client):
 
 
 def test_corpus_metadata_csv_is_text(client):
-    csv = corpus_metadata_csv_endpoint.sync(CORPUS, client=client)
+    # A small corpus, since an uncached metadata CSV for CORPUS takes about
+    # a minute to compute.
+    csv = corpus_metadata_csv_endpoint.sync("als", client=client)
     assert isinstance(csv, str)
     assert csv.startswith("name,id,")
 
