@@ -108,12 +108,28 @@ uv publish
 
 ## Tests
 
-The smoke tests run against the DraCor staging server by default:
+The smoke tests need a DraCor API with the
+[test corpus](https://github.com/dracor-org/testdracor) loaded. They run
+against the DraCor staging server by default:
 
 ```sh
 uv run pytest
-DRACOR_API_BASE=http://localhost:8088/api/v1 uv run pytest
+DRACOR_API_BASE=http://localhost:8081/exist/restxq/v1 uv run pytest
 ```
+
+In CI, the workflow "API tests" builds the API from the dracor-api release
+that `openapi.yaml` was generated from and loads the test corpus, using the
+test setup of dracor-api:
+
+```sh
+git clone https://github.com/dracor-org/dracor-api.git
+cd dracor-api
+git checkout 1.5.0-rc.3
+docker compose -f compose.yml -f compose.t.yml up --detach --wait
+```
+
+It runs for changes to the package, the specification or the tests. To test
+against staging instead, run the workflow by hand with "api: staging".
 
 ## License
 

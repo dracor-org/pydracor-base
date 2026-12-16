@@ -5,8 +5,8 @@ name: Regenerate
 # dracor-api (repository_dispatch) or by hand.
 #
 # Pushes and pull requests made with the GITHUB_TOKEN do not trigger other
-# workflows, so CI is started explicitly (workflow_dispatch is allowed). Its
-# run is shown among the checks of the pull request. Opening the pull request
+# workflows, so CI and the API tests are started explicitly (workflow_dispatch
+# is allowed). Their runs are shown among the checks of the pull request. Opening the pull request
 # requires the repository setting "Allow GitHub Actions to create and approve
 # pull requests".
 
@@ -91,3 +91,4 @@ jobs:
           fi
 
           gh workflow run ci.yml --ref "$branch"
+          gh workflow run api-tests.yml --ref "$branch"

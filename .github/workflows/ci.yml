@@ -1,5 +1,8 @@
 name: CI
 
+# Imports every module of the package with each supported Python version. The
+# tests against a DraCor API are in api-tests.yml.
+
 on:
   push:
     branches: [main]
@@ -14,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Test (Python ${{ matrix.python-version }})
+  import:
+    name: Import (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -34,5 +37,3 @@ jobs:
           for module in pkgutil.walk_packages(pydracor_base.__path__, "pydracor_base."):
               importlib.import_module(module.name)
           '
-      - name: Smoke tests against staging
-        run: uv run pytest -v

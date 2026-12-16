@@ -1,4 +1,4 @@
-"""Smoke tests against a running DraCor API.
+"""Smoke tests against a running DraCor API with the test corpus loaded.
 
 The API base defaults to the staging server and can be set with the
 environment variable DRACOR_API_BASE.
@@ -22,7 +22,7 @@ from pydracor_base.api.public import (
 from pydracor_base.models import CorpusInCorpora, Play
 
 API_BASE = os.environ.get("DRACOR_API_BASE", "https://staging.dracor.org/api/v1")
-CORPUS = "ger"
+CORPUS = "test"
 PLAY = "lessing-emilia-galotti"
 
 
@@ -74,16 +74,15 @@ def test_network_csv_is_text(client):
 
 
 def test_corpus_metadata_csv_is_text(client):
-    # A small corpus, since an uncached metadata CSV for CORPUS takes about
-    # a minute to compute.
-    csv = corpus_metadata_csv_endpoint.sync("als", client=client)
+    csv = corpus_metadata_csv_endpoint.sync(CORPUS, client=client)
     assert isinstance(csv, str)
     assert csv.startswith("name,id,")
 
 
 def test_dts_document_is_text(client):
     play = play_info.sync(CORPUS, PLAY, client=client)
-    resource = API_BASE.removesuffix("/api/v1") + "/id/" + play.id
+    # the API accepts the canonical identifier URI on any server
+    resource = "https://dracor.org/id/" + play.id
     document = get_dts_document.sync(client=client, resource=resource)
     assert isinstance(document, str)
     assert "<TEI" in document

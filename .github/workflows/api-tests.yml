@@ -1,0 +1,114 @@
+name: API tests
+
+# Runs the tests in tests/ against a DraCor API.
+#
+# By default the API is built from the dracor-api release that openapi.yaml was
+# generated from (its info.version), using the test setup of dracor-api
+# (compose.yml and compose.t.yml), which loads the test corpus. Run by hand
+# with "api: staging" to test against https://staging.dracor.org instead.
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - pydracor_base/**
+      - openapi.yaml
+      - tests/**
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/api-tests.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+    inputs:
+      api:
+        description: DraCor API to test against
+        type: choice
+        options: [local, staging]
+        default: local
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  local:
+    name: Local API
+    if: inputs.api != 'staging'
+    runs-on: ubuntu-latest
+    env:
+      DRACOR_API_BASE: http://localhost:8081/exist/restxq/v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # info.version is a release tag, or for a spec fetched from a server
+      # running an untagged build, the output of git describe
+      # (1.5.0-rc.3-12-g1b11f6f), which ends with the commit.
+      - name: Check out dracor-api
+        run: |
+          version=$(sed -n 's/^  version: *//p' openapi.yaml | head -n 1)
+          case $version in
+            *-g[0-9a-f]*) ref=${version##*-g} ;;
+            *) ref=$version ;;
+          esac
+          echo "Building dracor-api $version ($ref)"
+          git clone --quiet --filter=blob:none https://github.com/dracor-org/dracor-api.git "$RUNNER_TEMP/dracor-api"
+          git -C "$RUNNER_TEMP/dracor-api" -c advice.detachedHead=false checkout "$ref"
+
+      - name: Start the API and load the test corpus
+        working-directory: ${{ runner.temp }}/dracor-api
+        env:
+          COMPOSE_FILE: compose.yml:compose.t.yml
+          # raises the rate limit of the GitHub API for loading the corpus
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          docker compose up --detach --wait
+          # `up --wait` doesn't wait for the loadtest container to finish
+          status=$(docker wait "$(docker compose ps --all --quiet loadtest)")
+          docker compose logs --no-log-prefix loadtest
+          [ "$status" = 0 ]
+
+      # Metrics, sitelinks and RDF are synced after the plays have been
+      # stored. The key pendingSyncs disappears when nothing is pending.
+      - name: Wait for the derived data to be synced
+        run: |
+          for _ in $(seq 60); do
+            updates=$(curl --silent "$DRACOR_API_BASE/update-status")
+            if ! jq --exit-status 'has("pendingSyncs")' <<< "$updates" > /dev/null; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Syncs still pending after 5 minutes: $updates"
+          exit 1
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync
+      - run: uv run pytest -v
+
+      - name: API logs
+        if: failure()
+        working-directory: ${{ runner.temp }}/dracor-api
+        env:
+          COMPOSE_FILE: compose.yml:compose.t.yml
+        run: docker compose logs api
+
+  staging:
+    name: Staging
+    if: inputs.api == 'staging'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync
+      - run: uv run pytest -v
