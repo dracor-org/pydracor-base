@@ -80,6 +80,8 @@ openapi-generator. Code using pydracor-base directly needs to be adapted:
   `model_validate()`.
 - Documented error responses are returned instead of raised (see above).
 - Missing optional fields are `UNSET` instead of `None`.
+- `pydracor_base.__version__` is gone; use
+  `importlib.metadata.version("pydracor-base")`.
 - Python 3.11 or later is required.
 
 ## Regenerating the client

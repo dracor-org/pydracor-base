@@ -40,10 +40,21 @@ jobs:
       pull-requests: write
     env:
       TAG: ${{ github.event.client_payload.tag || inputs.tag }}
-      PRERELEASE: ${{ github.event.client_payload.prerelease || inputs.prerelease }}
+      # toJSON keeps a false in the payload from falling through to the input
+      PRERELEASE: ${{ github.event_name == 'repository_dispatch' && toJSON(github.event.client_payload.prerelease) || inputs.prerelease }}
+      BRANCH: regenerate/${{ github.event.client_payload.tag || inputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      # A rerun for the same tag continues the existing branch, keeping the
+      # commits made there for review (version bump, README).
+      - name: Switch to an existing branch
+        run: |
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            git fetch origin "$BRANCH"
+            git switch -c "$BRANCH" FETCH_HEAD
+          fi
 
       - name: Generate
         run: scripts/generate.sh "$TAG"
@@ -57,14 +68,14 @@ jobs:
             exit 0
           fi
 
-          branch="regenerate/$TAG"
+          branch=$BRANCH
           title="Regenerate for DraCor API $TAG"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$branch"
+          git switch "$branch" 2>/dev/null || git switch -c "$branch"
           git add -A -- openapi.yaml pydracor_base
           git commit -m "$title"
-          git push --force origin "$branch"
+          git push origin "$branch"
 
           if [ "$PRERELEASE" = "true" ]; then
             kind="pre-release"
@@ -84,9 +95,8 @@ jobs:
             echo "- update the version table in \`README.md\`"
           } > "$RUNNER_TEMP/pr-body.md"
 
-          if [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[]')" ]; then
-            gh pr edit "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
-          else
+          # an open pull request keeps its description, which may have been edited
+          if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[]')" ]; then
             gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
           fi
 

@@ -49,10 +49,12 @@ jobs:
 
       # info.version is a release tag, or for a spec fetched from a server
       # running an untagged build, the output of git describe
-      # (1.5.0-rc.3-12-g1b11f6f), which ends with the commit.
+      # (1.5.0-rc.3-12-g1b11f6f, possibly with -dirty), which ends with the
+      # commit.
       - name: Check out dracor-api
         run: |
-          version=$(sed -n 's/^  version: *//p' openapi.yaml | head -n 1)
+          version=$(sed -n 's/^  version: *//p' openapi.yaml | head -n 1 | tr -d "\"'")
+          version=${version%-dirty}
           case $version in
             *-g[0-9a-f]*) ref=${version##*-g} ;;
             *) ref=$version ;;
@@ -75,12 +77,15 @@ jobs:
           [ "$status" = 0 ]
 
       # Metrics, sitelinks and RDF are synced after the plays have been
-      # stored. The key pendingSyncs disappears when nothing is pending.
+      # stored. The key pendingSyncs disappears when nothing is pending. An
+      # error or a response that isn't a JSON object counts as pending.
       - name: Wait for the derived data to be synced
         run: |
           for _ in $(seq 60); do
-            updates=$(curl --silent "$DRACOR_API_BASE/update-status")
-            if ! jq --exit-status 'has("pendingSyncs")' <<< "$updates" > /dev/null; then
+            if updates=$(curl --silent --fail "$DRACOR_API_BASE/update-status") &&
+              jq --exit-status 'type == "object" and (has("pendingSyncs") | not)' \
+                <<< "$updates" > /dev/null 2>&1
+            then
               exit 0
             fi
             sleep 5

@@ -50,11 +50,15 @@ esac
 
 echo "Generating from $(grep -m1 '^  version: ' "$spec")"
 
-# openapi-python-client --overwrite keeps files that are no longer generated
-rm -rf "$package"
+# Generate into a new directory and replace the package only on success
+# (openapi-python-client --overwrite would keep files no longer generated).
+tmp=$(mktemp -d "$root/.generate.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
 uvx "openapi-python-client==$GENERATOR_VERSION" generate \
   --path "$spec" \
   --config "$root/openapi-python-client.yaml" \
   --meta none \
-  --output-path "$package"
-touch "$package/py.typed"
+  --output-path "$tmp/pydracor_base"
+touch "$tmp/pydracor_base/py.typed"
+rm -rf "$package"
+mv "$tmp/pydracor_base" "$package"
